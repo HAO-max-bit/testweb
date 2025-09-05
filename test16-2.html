@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>陈名昊专属课程表</title>
+  <!-- 引入Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 引入Font Awesome -->
+  <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+  
+  <!-- 配置Tailwind自定义颜色 -->
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#3b82f6',
+            success: '#10b981',
+            neutral: '#f1f5f9',
+          },
+        },
+      }
+    }
+  </script>
+  
+  <style type="text/tailwindcss">
+    @layer utilities {
+      .page-item-active {
+        @apply bg-primary text-white border-primary;
+      }
+      .page-item-hover {
+        @apply hover:bg-neutral transition-colors duration-200;
+      }
+      .content-fade {
+        @apply transition-opacity duration-300;
+      }
+      .table-shadow {
+        @apply shadow-md;
+      }
+      .editable-cell {
+        @apply py-3 px-4 border border-gray-200 min-h-[100px] outline-none transition-all duration-200 focus:border-primary focus:ring-1 focus:ring-primary;
+      }
+      .save-indicator {
+        @apply fixed bottom-4 right-4 bg-success text-white px-4 py-2 rounded-lg shadow-lg opacity-0 transition-opacity duration-300;
+      }
+      .color-picker-btn {
+        @apply w-8 h-8 rounded-full border-2 border-gray-300 cursor-pointer transition-transform hover:scale-110;
+      }
+      .color-picker-container {
+        @apply flex flex-wrap gap-2 mt-4 p-3 bg-gray-50 rounded-lg border border-gray-200;
+      }
+    }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen flex flex-col">
+  <!-- 页面头部 -->
+  <header class="bg-white shadow-sm py-4 px-6 sticky top-0 z-10">
+    <div class="container mx-auto flex justify-center">
+      <h1 class="text-2xl font-bold text-primary">陈名昊专属课程表</h1>
+    </div>
+  </header>
+
+  <!-- 主要内容区域 -->
+  <main class="flex-grow container mx-auto px-6 py-8">
+    <!-- 保存提示 -->
+    <div id="save-indicator" class="save-indicator">
+      <i class="fa fa-check mr-2"></i>内容已保存
+    </div>
+    
+    <!-- 颜色选择器 -->
+    <div class="mb-6 bg-white p-4 rounded-lg shadow-sm">
+      <h3 class="text-lg font-medium mb-2">选择字体颜色（选中单元格后生效）</h3>
+      <div class="color-picker-container" id="color-picker">
+        <!-- 颜色按钮将通过JS生成 -->
+      </div>
+      <div class="mt-3">
+        <input type="color" id="custom-color" class="w-10 h-10 p-0 border-0 cursor-pointer">
+        <label for="custom-color" class="ml-2 text-sm text-gray-600">自定义颜色</label>
+      </div>
+    </div>
+    
+    <!-- 内容区域 -->
+    <div id="content-area" class="bg-white rounded-lg shadow-md p-6 content-fade">
+      <!-- 内容将通过JavaScript动态生成 -->
+    </div>
+
+    <!-- 分页控件 -->
+    <div class="mt-8 flex justify-center">
+      <nav aria-label="分页导航">
+        <ul class="flex items-center space-x-1 md:space-x-2" id="pagination-controls">
+          <!-- 上一页按钮 -->
+          <li>
+            <button id="prev-page" class="px-3 py-2 rounded border border-gray-300 page-item-hover disabled:opacity-50 disabled:cursor-not-allowed" disabled>
+              <i class="fa fa-chevron-left"></i>
+            </button>
+          </li>
+          
+          <!-- 页码将通过JavaScript动态生成 -->
+          
+          <!-- 下一页按钮 -->
+          <li>
+            <button id="next-page" class="px-3 py-2 rounded border border-gray-300 page-item-hover">
+              <i class="fa fa-chevron-right"></i>
+            </button>
+          </li>
+        </ul>
+      </nav>
+    </div>
+  </main>
+
+  <!-- 页脚 -->
+  <footer class="bg-white border-t border-gray-200 py-4 px-6 mt-8">
+    <div class="container mx-auto text-center text-gray-500 text-sm">
+      <p>选择单元格后可设置字体颜色，所有内容会自动保存 &copy; 2023</p>
+    </div>
+  </footer>
+
+  <script>
+    // 分页配置
+    const paginationConfig = {
+      currentPage: 1,
+      totalPages: 20,
+      visiblePages: 5,
+      rows: 10,  // 表格行数
+      cols: 8    // 表格列数
+    };
+
+    // 预设颜色选项
+    const presetColors = [
+      '#000000', '#333333', '#666666', '#999999', '#CCCCCC', '#FFFFFF',
+      '#FF0000', '#FF9900', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF',
+      '#9900FF', '#FF00FF', '#FF6666', '#FFCC99', '#FFFF99', '#CCFF99',
+      '#99FFFF', '#99CCFF', '#CC99FF', '#FF99CC'
+    ];
+    
+    // 当前选中的单元格
+    let selectedCell = null;
+
+    // 存储所有页面的表格数据
+    // 结构: { pageNumber: { rowIndex: { colIndex: { content: "内容", color: "#000000" } } } }
+    let tableData = {};
+    const SAVE_KEY = 'colorTableData'; // 本地存储键名
+    const saveIndicator = document.getElementById('save-indicator');
+
+    // DOM元素
+    const paginationControls = document.getElementById('pagination-controls');
+    const prevPageBtn = document.getElementById('prev-page');
+    const nextPageBtn = document.getElementById('next-page');
+    const contentArea = document.getElementById('content-area');
+    const colorPicker = document.getElementById('color-picker');
+    const customColorInput = document.getElementById('custom-color');
+
+    // 显示保存提示
+    function showSaveIndicator() {
+      saveIndicator.style.opacity = '1';
+      setTimeout(() => {
+        saveIndicator.style.opacity = '0';
+      }, 2000);
+    }
+
+    // 从本地存储加载数据
+    function loadData() {
+      try {
+        const savedData = localStorage.getItem(SAVE_KEY);
+        if (savedData) {
+          tableData = JSON.parse(savedData);
+          console.log('数据加载成功');
+        } else {
+          tableData = {};
+          console.log('没有找到保存的数据，初始化新数据');
+        }
+      } catch (e) {
+        console.error('加载数据失败:', e);
+        tableData = {};
+      }
+      
+      // 确保当前页有数据结构
+      if (!tableData[paginationConfig.currentPage]) {
+        tableData[paginationConfig.currentPage] = {};
+      }
+    }
+
+    // 保存数据到本地存储
+    function saveData() {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(tableData));
+        showSaveIndicator();
+        console.log('数据保存成功');
+      } catch (e) {
+        console.error('保存数据失败:', e);
+      }
+    }
+
+    // 初始化颜色选择器
+    function initColorPicker() {
+      // 清空现有内容
+      colorPicker.innerHTML = '';
+      
+      // 添加预设颜色
+      presetColors.forEach(color => {
+        const colorBtn = document.createElement('div');
+        colorBtn.className = 'color-picker-btn';
+        colorBtn.style.backgroundColor = color;
+        colorBtn.title = color;
+        
+        // 添加点击事件
+        colorBtn.addEventListener('click', () => {
+          setCellColor(color);
+        });
+        
+        colorPicker.appendChild(colorBtn);
+      });
+      
+      // 自定义颜色事件
+      customColorInput.addEventListener('input', () => {
+        setCellColor(customColorInput.value);
+      });
+    }
+
+    // 为选中的单元格设置颜色
+    function setCellColor(color) {
+      if (selectedCell) {
+        const page = paginationConfig.currentPage;
+        const row = parseInt(selectedCell.dataset.row);
+        const col = parseInt(selectedCell.dataset.col);
+        
+        // 更新单元格样式
+        selectedCell.style.color = color;
+        
+        // 更新数据存储
+        if (!tableData[page]) tableData[page] = {};
+        if (!tableData[page][row]) tableData[page][row] = {};
+        if (!tableData[page][row][col]) tableData[page][row][col] = { content: '', color: '#000000' };
+        
+        tableData[page][row][col].color = color;
+        
+        // 保存到本地存储
+        saveData();
+      }
+    }
+
+    // 生成表格结构
+    function generateTableStructure(rows, cols) {
+      const page = paginationConfig.currentPage;
+      // 确保当前页有数据结构
+      if (!tableData[page]) {
+        tableData[page] = {};
+      }
+      
+      // 创建表格HTML
+      let tableHtml = '<div class="overflow-x-auto table-shadow rounded-lg"><table class="min-w-full bg-white w-full"><tbody>';
+      
+      for (let i = 0; i < rows; i++) {
+        // 确保行有数据结构
+        if (!tableData[page][i]) {
+          tableData[page][i] = {};
+        }
+        
+        tableHtml += '<tr class="hover:bg-gray-50 transition-colors">';
+        
+        for (let j = 0; j < cols; j++) {
+          // 获取单元格数据，如果不存在则初始化
+          const cellData = tableData[page][i][j] || { content: '', color: '#000000' };
+          
+          // 创建可编辑单元格
+          tableHtml += `
+            <td class="editable-cell" 
+                data-row="${i}" 
+                data-col="${j}"
+                contenteditable="true"
+                style="color: ${cellData.color}">
+              ${cellData.content}
+            </td>
+          `;
+        }
+        
+        tableHtml += '</tr>';
+      }
+      
+      tableHtml += '</tbody></table></div>';
+      return tableHtml;
+    }
+
+    // 更新内容区域
+    function updateContent() {
+      // 重置选中的单元格
+      selectedCell = null;
+      
+      // 添加淡出效果
+      contentArea.style.opacity = '0';
+      
+      // 短暂延迟后更新内容并添加淡入效果
+      setTimeout(() => {
+        // 生成当前页的表格
+        contentArea.innerHTML = generateTableStructure(
+          paginationConfig.rows,
+          paginationConfig.cols
+        );
+        
+        // 为所有可编辑单元格添加事件监听
+        document.querySelectorAll('.editable-cell').forEach(cell => {
+          // 单元格选中事件
+          cell.addEventListener('click', (e) => {
+            // 移除之前选中单元格的高亮
+            if (selectedCell) {
+              selectedCell.classList.remove('ring-2', 'ring-primary');
+            }
+            
+            // 设置新的选中单元格并添加高亮
+            selectedCell = cell;
+            selectedCell.classList.add('ring-2', 'ring-primary');
+            
+            // 阻止事件冒泡，避免失去焦点
+            e.stopPropagation();
+          });
+          
+          // 使用防抖处理保存，避免频繁保存
+          let saveTimeout;
+          cell.addEventListener('input', (e) => {
+            clearTimeout(saveTimeout);
+            saveTimeout = setTimeout(() => {
+              handleCellEdit(e);
+            }, 300); // 300ms内没有新输入才保存
+          });
+        });
+        
+        // 点击页面其他地方取消选中
+        document.addEventListener('click', () => {
+          if (selectedCell) {
+            selectedCell.classList.remove('ring-2', 'ring-primary');
+            selectedCell = null;
+          }
+        });
+        
+        contentArea.style.opacity = '1';
+      }, 200);
+    }
+
+    // 处理单元格编辑
+    function handleCellEdit(e) {
+      const cell = e.target;
+      const page = paginationConfig.currentPage;
+      const row = parseInt(cell.dataset.row);
+      const col = parseInt(cell.dataset.col);
+      
+      // 更新数据存储
+      if (!tableData[page]) tableData[page] = {};
+      if (!tableData[page][row]) tableData[page][row] = {};
+      if (!tableData[page][row][col]) tableData[page][row][col] = { content: '', color: '#000000' };
+      
+      // 保存单元格内容（保留格式）
+      tableData[page][row][col].content = cell.innerHTML;
+      
+      // 保存到本地存储
+      saveData();
+    }
+
+    // 生成页码
+    function renderPagination() {
+      // 清除现有页码（保留上一页和下一页按钮）
+      const pageItems = paginationControls.querySelectorAll('li:not(:first-child):not(:last-child)');
+      pageItems.forEach(item => item.remove());
+      
+      // 计算显示的页码范围
+      let startPage = Math.max(1, paginationConfig.currentPage - Math.floor(paginationConfig.visiblePages / 2));
+      let endPage = startPage + paginationConfig.visiblePages - 1;
+      
+      // 调整结束页码
+      if (endPage > paginationConfig.totalPages) {
+        endPage = paginationConfig.totalPages;
+        startPage = Math.max(1, endPage - paginationConfig.visiblePages + 1);
+      }
+      
+      // 添加省略号（如果需要）
+      if (startPage > 1) {
+        const ellipsisLi = document.createElement('li');
+        ellipsisLi.innerHTML = `<span class="px-3 py-2 text-gray-500">...</span>`;
+        paginationControls.insertBefore(ellipsisLi, nextPageBtn.parentElement);
+      }
+      
+      // 添加页码按钮
+      for (let i = startPage; i <= endPage; i++) {
+        const li = document.createElement('li');
+        li.innerHTML = `
+          <button class="px-3 py-2 rounded border ${i === paginationConfig.currentPage ? 'page-item-active' : 'border-gray-300 page-item-hover'}" 
+                  data-page="${i}">
+            ${i}
+          </button>
+        `;
+        paginationControls.insertBefore(li, nextPageBtn.parentElement);
+        
+        // 添加点击事件
+        li.querySelector('button').addEventListener('click', () => {
+          paginationConfig.currentPage = i;
+          updatePaginationState();
+        });
+      }
+      
+      // 添加省略号（如果需要）
+      if (endPage < paginationConfig.totalPages) {
+        const ellipsisLi = document.createElement('li');
+        ellipsisLi.innerHTML = `<span class="px-3 py-2 text-gray-500">...</span>`;
+        paginationControls.insertBefore(ellipsisLi, nextPageBtn.parentElement);
+      }
+      
+      // 更新按钮状态
+      prevPageBtn.disabled = paginationConfig.currentPage === 1;
+      nextPageBtn.disabled = paginationConfig.currentPage === paginationConfig.totalPages;
+    }
+
+    // 更新分页状态
+    function updatePaginationState() {
+      // 确保当前页有数据结构
+      if (!tableData[paginationConfig.currentPage]) {
+        tableData[paginationConfig.currentPage] = {};
+      }
+      
+      renderPagination();
+      updateContent();
+    }
+
+    // 上一页
+    prevPageBtn.addEventListener('click', () => {
+      if (paginationConfig.currentPage > 1) {
+        paginationConfig.currentPage--;
+        updatePaginationState();
+      }
+    });
+
+    // 下一页
+    nextPageBtn.addEventListener('click', () => {
+      if (paginationConfig.currentPage < paginationConfig.totalPages) {
+        paginationConfig.currentPage++;
+        updatePaginationState();
+      }
+    });
+
+    // 页面加载时初始化
+    window.addEventListener('load', () => {
+      initColorPicker();
+      loadData();
+      updatePaginationState();
+    });
+  </script>
+</body>
+</html>
+    
